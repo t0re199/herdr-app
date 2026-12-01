@@ -39,6 +39,8 @@ jobs:
           # Match release's glibc floor and native platform runners.
           - { platform: linux-x86_64, runner: ubuntu-22.04 }
           - { platform: macos-aarch64, runner: macos-15 }
+          # Releases cross-compile Intel; this runs its tests on a real Intel Mac.
+          - { platform: macos-x86_64, runner: macos-15-intel }
           - { platform: windows-x86_64, runner: windows-2022 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
@@ -133,8 +135,10 @@ jobs:
             "${only[@]}" "${threads[@]}"
       # Windows runners lack an interactive desktop. Linux uses headless Vulkan
       # in the suite above; macOS exercises the native window renderer here.
+      # Apple Silicon only for now: nobody has checked this test on the Intel
+      # runner's virtual GPU.
       - name: Screenshot pixels
-        if: runner.os == 'macOS'
+        if: matrix.platform == 'macos-aarch64'
         timeout-minutes: 5
         env:
           HERDR_SHOT_NATIVE_TEST: "1"
