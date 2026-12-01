@@ -90,6 +90,11 @@ install:
 install:
     bash scripts/install-macos
 
+# An Intel Mac build on any Mac: build, package or install.
+[macos]
+build-intel mode="build":
+    bash scripts/build-intel-mac {{mode}}
+
 [windows]
 install:
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/install-windows.ps1

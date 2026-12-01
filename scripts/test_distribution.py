@@ -280,6 +280,15 @@ printf 'dev PATH added' >> "$3"''')
                     self.assertNotIn("unexpected build", result.stderr)
             notice.write_bytes(original)
 
+    def test_intel_mac_build_script_needs_macos_and_a_known_mode(self):
+        result = self.run_script("scripts/build-intel-mac", "Linux", "x86_64")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("needs macOS", result.stderr)
+        self.assertNotIn("unexpected build", result.stderr)
+        result = self.run_script("scripts/build-intel-mac", "Darwin", "x86_64", "bogus")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("usage:", result.stderr)
+
     def test_supported_packages_still_try_build(self):
         for os_name, arch in (("Darwin", "arm64"), ("Darwin", "x86_64"), ("Linux", "x86_64"), ("Linux", "aarch64")):
             with self.subTest(os=os_name, arch=arch):

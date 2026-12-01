@@ -136,6 +136,10 @@ The platform installer builds a release and adds the app to your desktop.
 On Linux it links to this checkout, so keep the checkout in place.
 Quit and reopen Herdr to use the new build.
 
+To build for Intel Macs on any Mac, run `scripts/build-intel-mac` (or `just build-intel`).
+It needs only rustup and the Xcode command line tools: it installs the pinned Rust with the Intel target and downloads the pinned Zig into `~/.cache/herdr-app` if it isn't on your PATH.
+Add `package` for a release tarball in `dist/`, or `install` to install it into `~/Applications`.
+
 Documentation checks also need [Bun](https://bun.sh): `just docs-check` checks generated pages and CLI examples; `just docs-generate` refreshes the reference pages.
 
 To compare drawing changes on Windows, Linux or macOS, run the same fixed workloads against each build:

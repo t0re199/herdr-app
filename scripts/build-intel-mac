@@ -1,0 +1,103 @@
+#!/bin/bash
+# Builds Herdr for Intel Macs, on any Mac (Apple Silicon cross-compiles):
+#
+#   scripts/build-intel-mac            -> target/x86_64-apple-darwin/release/herdr-app
+#   scripts/build-intel-mac package    -> dist/herdr-app-macos-x86_64.tar.gz (scripts/package)
+#   scripts/build-intel-mac install    -> ~/Applications/Herdr.app (scripts/install-macos)
+#
+# Uses the Rust and Zig versions CI pins (.github/workflows/ci.yml). Rust
+# comes from rustup. Zig is the one on PATH (or $ZIG) when it's the pinned
+# version, otherwise it is downloaded once, checksum-verified, into
+# ${XDG_CACHE_HOME:-~/.cache}/herdr-app/.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+triple=x86_64-apple-darwin
+mode=${1:-build}
+case "$mode" in
+  build | package | install) ;;
+  -h | --help) sed -n '2,11s/^# \{0,1\}//p' "$0"; exit 0 ;;
+  *) echo "usage: $0 [build|package|install]" >&2; exit 2 ;;
+esac
+
+say() { printf 'build-intel-mac: %s\n' "$*"; }
+fail() { printf 'build-intel-mac: %s\n' "$*" >&2; exit 1; }
+
+[[ $(uname -s) == Darwin ]] || fail "needs macOS (Xcode command line tools build the Mac app)"
+xcrun --find clang >/dev/null 2>&1 || fail "needs the Xcode command line tools: xcode-select --install"
+command -v rustup >/dev/null || fail "needs rustup: https://rustup.rs"
+
+pinned() { sed -n "s/^  $1: *\"*\([^\"]*\)\"*.*/\1/p" .github/workflows/ci.yml | head -1; }
+rust=$(pinned RUST_TOOLCHAIN)
+zig_version=$(pinned ZIG_VERSION)
+[[ -n $rust && -n $zig_version ]] || fail "cannot read RUST_TOOLCHAIN and ZIG_VERSION from .github/workflows/ci.yml"
+
+say "Rust $rust (target $triple)"
+rustup toolchain install "$rust" --profile minimal --target "$triple" >/dev/null 2>&1 \
+  || fail "rustup could not install Rust $rust with $triple"
+# rustup and the cargo in scripts/package both follow this.
+export RUSTUP_TOOLCHAIN=$rust
+
+find_zig() {
+  local candidate
+  for candidate in "${ZIG:-}" "$(command -v zig || true)"; do
+    if [[ -n $candidate && -x $candidate && $("$candidate" version 2>/dev/null) == "$zig_version" ]]; then
+      printf '%s\n' "$candidate"; return 0
+    fi
+  done
+  return 1
+}
+
+fetch_zig() {
+  local host cache dir index tarball sha got
+  case "$(uname -m)" in
+    arm64) host=aarch64-macos ;;
+    x86_64) host=x86_64-macos ;;
+    *) fail "no Zig download for $(uname -m)" ;;
+  esac
+  cache=${XDG_CACHE_HOME:-$HOME/.cache}/herdr-app
+  dir="$cache/zig-$host-$zig_version"
+  if [[ -x $dir/zig ]]; then printf '%s\n' "$dir/zig"; return; fi
+  say "downloading Zig $zig_version into $cache" >&2
+  mkdir -p "$cache"
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  curl -fsSL https://ziglang.org/download/index.json -o "$work/index.json" || fail "cannot reach ziglang.org"
+  read -r tarball sha < <(python3 -I - "$work/index.json" "$zig_version" "$host" <<'PY'
+import json, sys
+entry = json.load(open(sys.argv[1])).get(sys.argv[2], {}).get(sys.argv[3], {})
+print(entry.get("tarball", ""), entry.get("shasum", ""))
+PY
+  ) || true
+  [[ -n ${tarball:-} && -n ${sha:-} ]] || fail "ziglang.org lists no Zig $zig_version for $host"
+  curl -fsSL "$tarball" -o "$work/zig.tar.xz" || fail "Zig download failed"
+  got=$(shasum -a 256 "$work/zig.tar.xz" | cut -d' ' -f1)
+  [[ $got == "$sha" ]] || fail "Zig download is damaged (checksum mismatch); try again"
+  mkdir "$work/zig"
+  tar -xJf "$work/zig.tar.xz" -C "$work/zig" --strip-components 1
+  rm -rf "$dir"
+  mv "$work/zig" "$dir"
+  printf '%s\n' "$dir/zig"
+}
+
+ZIG=$(find_zig || fetch_zig)
+export ZIG
+say "Zig $zig_version ($ZIG)"
+
+git submodule update --init --recursive
+
+case "$mode" in
+  build)
+    cargo build --release --locked --target "$triple"
+    say "built target/$triple/release/herdr-app"
+    ;;
+  package)
+    scripts/package "$triple"
+    ;;
+  install)
+    if [[ $(sysctl -n hw.optional.arm64 2>/dev/null || true) == 1 ]]; then
+      say "note: this Mac is Apple Silicon, so the installed Intel build runs under Rosetta"
+    fi
+    scripts/install-macos "$triple"
+    ;;
+esac

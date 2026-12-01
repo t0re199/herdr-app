@@ -1,14 +1,21 @@
 #!/bin/bash
+# Builds and installs Herdr into ~/Applications for this Mac:
+#
+#   scripts/install-macos            this Mac's own architecture
+#   scripts/install-macos <triple>   another one, e.g. x86_64-apple-darwin
+#                                    (scripts/build-intel-mac install)
 set -euo pipefail
 
 [[ $(uname -s) == Darwin ]] || { echo 'This installer requires macOS.' >&2; exit 1; }
 cd "$(dirname "$0")/.."
-cargo build --release
+triple=${1:-}
+cargo build --release ${triple:+--target "$triple"}
+bin=target/${triple:+$triple/}release
 
 app="$HOME/Applications/Herdr.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$HOME/.local/bin"
 # Replace atomically so installing does not interrupt a running Herdr.
-cp target/release/herdr-app "$app/Contents/MacOS/Herdr.new"
+cp "$bin/herdr-app" "$app/Contents/MacOS/Herdr.new"
 mv -f "$app/Contents/MacOS/Herdr.new" "$app/Contents/MacOS/Herdr"
 chmod +x "$app/Contents/MacOS/Herdr"
 cp assets/icons/Herdr.icns "$app/Contents/Resources/Herdr.icns"
@@ -33,7 +40,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <key>LSEnvironment</key><dict/></dict></plist>
 PLIST
 # Finder does not inherit a login shell's PATH; hc must still be discoverable.
-/usr/libexec/PlistBuddy -c "Add :LSEnvironment:PATH string $HOME/.local/bin:/opt/homebrew/bin:$PATH" "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Add :LSEnvironment:PATH string $HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" "$app/Contents/Info.plist"
 codesign --force --sign - "$app"
 ln -sfn "$app/Contents/MacOS/Herdr" "$HOME/.local/bin/herdr-app"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
