@@ -1279,7 +1279,9 @@ impl DescriptionSession {
     pub fn describe(&mut self, window: &mut Window, cx: &mut App) -> Result<String> {
         let object = self.view.read(cx).object().clone();
         let policy = self.view.read(cx).policy();
-        let snapshot = self.runtime.build_snapshot(&object, Some(self.view.clone()), policy, window, cx)?;
+        let snapshot = crate::engine::quickjs::sandbox::with_description_budget(|| {
+            self.runtime.build_snapshot(&object, Some(self.view.clone()), policy, window, cx)
+        })?;
         let tree = snapshot.debug_tree();
         self.snapshot = Some(snapshot);
         Ok(tree)

@@ -460,6 +460,25 @@ pub fn interrupt_handler() -> impl FnMut() -> bool + 'static {
     deadline(Budgets::default())
 }
 
+#[cfg(feature = "render-test-support")]
+thread_local! {
+    static DESCRIBING_FOR_TEST: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Description tests check the rendered structure on unoptimized CI builds.
+#[cfg(feature = "render-test-support")]
+pub(crate) fn with_description_budget<T>(describe: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            DESCRIBING_FOR_TEST.set(self.0);
+        }
+    }
+
+    let _restore = Restore(DESCRIBING_FOR_TEST.replace(true));
+    describe()
+}
+
 thread_local! {
     /// Monotonic identity for host-initiated evaluations that have no GPUI call
     /// scope. Scoped calls already carry their own generation in `scope`.
@@ -511,6 +530,8 @@ fn deadline(budgets: Budgets) -> impl FnMut() -> bool + 'static {
         }
 
         let budget = match scope::current_phase() {
+            #[cfg(feature = "render-test-support")]
+            Some(ScopePhase::Render) if DESCRIBING_FOR_TEST.get() => Duration::from_millis(500),
             Some(ScopePhase::Render | ScopePhase::Layout) => budgets.render,
             Some(ScopePhase::Event | ScopePhase::Task) => budgets.event,
             None => budgets.detached,
