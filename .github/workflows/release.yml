@@ -5,9 +5,8 @@
 # sees a version whose files aren't there yet.
 #
 # Caches: a tag's own cache is visible only to that tag, so tags restore
-# master's. Master keeps them warm by building (without publishing) when
-# what the build depends on changes: Cargo.lock, the vendored crates, the
-# toolchain, this workflow. Let that run finish before tagging.
+# master's. Master keeps the Intel Mac cache warm when build dependencies
+# or this workflow change. Let that run finish before tagging.
 #
 # The cache is the whole target/, with scripts/ci-sources keeping unchanged
 # files fresh to Cargo: the vendored crates (gpui-kit, taffy, ghostty) are
@@ -16,8 +15,8 @@
 # Tests (the native screenshot test too) run only in ci.yml: a tag publishes
 # once ci.yml has passed for its commit.
 name: build and release
-# Master pushes only build (to keep the cache warm); tags publish.
-run-name: ${{ github.ref_type == 'tag' && format('release {0}', github.ref_name) || format('build {0}', github.ref_name) }}
+# Master pushes and manual runs build the Intel Mac test DMG.
+run-name: ${{ github.event_name == 'push' && github.ref_type == 'tag' && format('release {0}', github.ref_name) || format('build Intel Mac DMG ({0})', github.ref_name) }}
 
 on:
   push:
@@ -56,27 +55,29 @@ env:
   RUST_TOOLCHAIN: 1.95.0
   # In the cache key: ghostty-sys can't tell when Zig changes.
   ZIG_VERSION: 0.16.0
-  IS_TAG: ${{ github.ref_type == 'tag' }}
+  IS_RELEASE: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
 
 jobs:
   build:
     strategy:
       fail-fast: true
       matrix:
-        include:
-          # Linux on the oldest Ubuntu we can: the app links the system's
-          # glibc, so this sets how old a distro it runs on.
-          - { target: linux-x86_64, runner: ubuntu-22.04 }
-          - { target: linux-aarch64, runner: ubuntu-22.04-arm }
-          - { target: macos-aarch64, runner: macos-15 }
-          # Cross-build on Apple Silicon; verify the Intel binary under Rosetta.
-          - { target: macos-x86_64, rust_target: x86_64-apple-darwin, runner: macos-15 }
-          - { target: windows-x86_64, runner: windows-2022 }
+        # Ubuntu 22.04 sets the minimum glibc version for Linux releases.
+        include: >-
+          ${{ fromJSON(github.event_name == 'push' && github.ref_type == 'tag' && '[
+            {"target":"linux-x86_64","runner":"ubuntu-22.04"},
+            {"target":"linux-aarch64","runner":"ubuntu-22.04-arm"},
+            {"target":"macos-aarch64","runner":"macos-15"},
+            {"target":"macos-x86_64","runner":"macos-15-intel"},
+            {"target":"windows-x86_64","runner":"windows-2022"}
+          ]' || '[{"target":"macos-x86_64","runner":"macos-15-intel"}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     defaults:
       run:
         shell: bash
+    env:
+      CACHE_TARGET: ${{ matrix.target == 'macos-x86_64' && 'macos-x86_64-native' || matrix.target }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -85,7 +86,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
-          targets: ${{ matrix.rust_target }}
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
           version: ${{ env.ZIG_VERSION }}
@@ -97,10 +97,10 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: release-v2-${{ matrix.target }}-${{ env.RUST_TOOLCHAIN }}-zig${{ env.ZIG_VERSION }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          key: release-v2-${{ env.CACHE_TARGET }}-${{ env.RUST_TOOLCHAIN }}-zig${{ env.ZIG_VERSION }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
-            release-v2-${{ matrix.target }}-${{ env.RUST_TOOLCHAIN }}-zig${{ env.ZIG_VERSION }}-${{ hashFiles('Cargo.lock') }}-
-            release-v2-${{ matrix.target }}-${{ env.RUST_TOOLCHAIN }}-zig${{ env.ZIG_VERSION }}-
+            release-v2-${{ env.CACHE_TARGET }}-${{ env.RUST_TOOLCHAIN }}-zig${{ env.ZIG_VERSION }}-${{ hashFiles('Cargo.lock') }}-
+            release-v2-${{ env.CACHE_TARGET }}-${{ env.RUST_TOOLCHAIN }}-zig${{ env.ZIG_VERSION }}-
       - name: Linux build dependencies
         if: runner.os == 'Linux'
         # A stuck package mirror fails here in minutes, not at the job's limit.
@@ -115,24 +115,25 @@ jobs:
         if: runner.os == 'Windows'
         run: echo "LIBCLANG_PATH=C:\\Program Files\\LLVM\\bin" >> "$GITHUB_ENV"
       - name: Version matches the tag
-        if: env.IS_TAG == 'true'
+        if: env.IS_RELEASE == 'true'
         run: |
           want="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
           [ "$want" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME but Cargo.toml says $want"; exit 1; }
       - name: Keep unchanged sources fresh
         run: scripts/ci-sources restore
       - name: Build and pack
-        run: scripts/package ${{ matrix.rust_target }}
-      - name: Verify Intel macOS binary under Rosetta
+        run: scripts/package
+      - name: Verify Intel macOS binary
         if: matrix.target == 'macos-x86_64'
         run: |
+          test "$(uname -m)" = x86_64
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
           tar -xzf "dist/herdr-app-${{ matrix.target }}.tar.gz" -C "$tmp"
           bin="$tmp/Herdr.app/Contents/MacOS/Herdr"
           lipo -verify_arch x86_64 "$bin"
           if lipo -verify_arch arm64 "$bin"; then exit 1; fi
-          arch -x86_64 "$bin" --version
+          "$bin" --version
       - name: Verify release notices
         run: |
           archive="dist/herdr-app-${{ matrix.target }}.tar.gz"
@@ -151,11 +152,29 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: *cache-paths
-          key: release-v2-${{ matrix.target }}-${{ env.RUST_TOOLCHAIN }}-zig${{ env.ZIG_VERSION }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          key: release-v2-${{ env.CACHE_TARGET }}-${{ env.RUST_TOOLCHAIN }}-zig${{ env.ZIG_VERSION }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: herdr-app-${{ matrix.target }}
           path: dist/herdr-app-${{ matrix.target }}.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+      # Branch and manual builds use the ad hoc signed app from scripts/package.
+      - name: Build Intel macOS test DMG
+        if: env.IS_RELEASE == 'false'
+        run: |
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          tar -xzf dist/herdr-app-macos-x86_64.tar.gz -C "$tmp"
+          ln -s /Applications "$tmp/Applications"
+          hdiutil create -srcfolder "$tmp" -volname Herdr -format UDZO dist/Herdr-x86_64.dmg
+          hdiutil verify dist/Herdr-x86_64.dmg
+      - name: Upload Intel macOS test DMG
+        if: env.IS_RELEASE == 'false'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Herdr-x86_64-dmg
+          path: dist/Herdr-x86_64.dmg
           if-no-files-found: error
           retention-days: 7
 
@@ -184,17 +203,16 @@ jobs:
             sleep 30
           done
 
-  # Signs herdr-app.exe with Azure Artifact Signing and repacks it, on Can's
-  # tag pushes and manual runs (to test signing without publishing). Azure
-  # trusts only jobs in the signing environment (v* tags and master). The
-  # Azure IDs are signing environment variables; the certificate profile is a
-  # repository variable (job-level `if` can't see environment ones), and
+  # Signs herdr-app.exe with Azure Artifact Signing and repacks it on Can's
+  # tag pushes. Azure trusts jobs in the signing environment (v* tags and
+  # master). The Azure IDs are signing environment variables. The certificate
+  # profile is a repository variable (job-level `if` can't see environment ones), and
   # while it's unset this is skipped and releases go out unsigned.
   sign-windows:
     needs: build
     if: >-
       github.triggering_actor == 'ogulcancelik' && vars.AZURE_SIGNING_PROFILE != ''
-      && ((github.event_name == 'push' && github.ref_type == 'tag') || github.event_name == 'workflow_dispatch')
+      && github.event_name == 'push' && github.ref_type == 'tag'
     environment: signing
     runs-on: windows-2022
     timeout-minutes: 15
