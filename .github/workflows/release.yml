@@ -131,8 +131,11 @@ jobs:
           trap 'rm -rf "$tmp"' EXIT
           tar -xzf "dist/herdr-app-${{ matrix.target }}.tar.gz" -C "$tmp"
           bin="$tmp/Herdr.app/Contents/MacOS/Herdr"
-          lipo -verify_arch x86_64 "$bin"
-          if lipo -verify_arch arm64 "$bin"; then exit 1; fi
+          archs="$(lipo -archs "$bin")"
+          if [[ "$archs" != x86_64 ]]; then
+            echo "Expected an x86_64-only Herdr binary, found: $archs" >&2
+            exit 1
+          fi
           "$bin" --version
       - name: Verify release notices
         run: |
@@ -163,11 +166,17 @@ jobs:
       - name: Build Intel macOS test DMG
         if: env.IS_RELEASE == 'false'
         run: |
+          # The build cache and app archive have already been handled above.
+          rm -rf -- target .zig-cache
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
           tar -xzf dist/herdr-app-macos-x86_64.tar.gz -C "$tmp"
           ln -s /Applications "$tmp/Applications"
-          hdiutil create -srcfolder "$tmp" -volname Herdr -format UDZO dist/Herdr-x86_64.dmg
+          df -h "$tmp" dist
+          # Size from apparent bytes and leave room for filesystem metadata.
+          source_size="$(du -skA "$tmp" | cut -f1)"
+          hdiutil create -srcfolder "$tmp" -size "$((source_size + 32768))k" \
+            -volname Herdr -format UDZO dist/Herdr-x86_64.dmg
           hdiutil verify dist/Herdr-x86_64.dmg
       - name: Upload Intel macOS test DMG
         if: env.IS_RELEASE == 'false'

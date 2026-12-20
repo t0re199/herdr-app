@@ -145,6 +145,11 @@ To build for Intel Macs on any Mac, run `scripts/build-intel-mac` (or `just buil
 It needs only rustup and the Xcode command line tools: it installs the pinned Rust with the Intel target and downloads the pinned Zig into `~/.cache/herdr-app` if it isn't on your PATH.
 Add `package` for a release tarball in `dist/`, or `install` to install it into `~/Applications`.
 
+On macOS, run `scripts/download-intel-dmg` with an authenticated GitHub CLI to
+make `dist/Herdr-x86_64.dmg` from the latest available Intel app archive in the
+checkout's GitHub repository. This also works when the run uploaded the app
+archive but failed while creating the DMG.
+
 Documentation checks also need [Bun](https://bun.sh): `just docs-check` checks generated pages and CLI examples; `just docs-generate` refreshes the reference pages.
 
 To compare drawing changes on Windows, Linux or macOS, run the same fixed workloads against each build:
