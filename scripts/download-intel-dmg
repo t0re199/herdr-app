@@ -1,0 +1,46 @@
+#!/bin/bash
+# Make dist/Herdr-x86_64.dmg from the newest Intel app archive on GitHub Actions.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+if [[ $(uname -s) != Darwin ]]; then
+  echo 'download-intel-dmg requires macOS' >&2
+  exit 1
+fi
+if ! command -v gh >/dev/null; then
+  echo 'Install the GitHub CLI and sign in with gh auth login.' >&2
+  exit 1
+fi
+
+repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
+artifact=herdr-app-macos-x86_64
+run=$(gh api --paginate "repos/$repo/actions/artifacts?name=$artifact&per_page=100" \
+  --jq '.artifacts[] | select(.expired == false and .workflow_run.id != null) | [.created_at, .id, .workflow_run.id] | @tsv' \
+  | LC_ALL=C sort -k1,1 -k2,2n | tail -n 1 | cut -f3)
+if [[ -z $run ]]; then
+  echo "No unexpired $artifact archive found in $repo." >&2
+  exit 1
+fi
+
+mkdir -p dist
+work=$(mktemp -d dist/.intel-dmg.XXXXXX)
+trap 'rm -rf "$work"' EXIT
+echo "Downloading $artifact from https://github.com/$repo/actions/runs/$run"
+gh run download "$run" --repo "$repo" --name "$artifact" --dir "$work"
+mkdir "$work/source"
+tar -xzf "$work/$artifact.tar.gz" -C "$work/source"
+archs=$(lipo -archs "$work/source/Herdr.app/Contents/MacOS/Herdr")
+if [[ $archs != x86_64 ]]; then
+  echo "Expected an x86_64-only Herdr binary, found: $archs" >&2
+  exit 1
+fi
+ln -s /Applications "$work/source/Applications"
+
+# Allow space for filesystem metadata in the image.
+source_kib=$(du -skA "$work/source" | cut -f1)
+dmg=Herdr-x86_64.dmg
+hdiutil create -srcfolder "$work/source" -size "$((source_kib + 32768))k" \
+  -volname Herdr -format UDZO "$work/$dmg"
+hdiutil verify "$work/$dmg"
+mv -f "$work/$dmg" "dist/$dmg"
+echo "Created $PWD/dist/$dmg"
