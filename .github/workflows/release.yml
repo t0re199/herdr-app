@@ -131,8 +131,11 @@ jobs:
           trap 'rm -rf "$tmp"' EXIT
           tar -xzf "dist/herdr-app-${{ matrix.target }}.tar.gz" -C "$tmp"
           bin="$tmp/Herdr.app/Contents/MacOS/Herdr"
-          lipo -verify_arch x86_64 "$bin"
-          if lipo -verify_arch arm64 "$bin"; then exit 1; fi
+          archs="$(lipo -archs "$bin")"
+          if [[ "$archs" != x86_64 ]]; then
+            echo "Expected an x86_64-only Herdr binary, found: $archs" >&2
+            exit 1
+          fi
           "$bin" --version
       - name: Verify release notices
         run: |
