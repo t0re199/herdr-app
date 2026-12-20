@@ -9,7 +9,7 @@ set -euo pipefail
 [[ $(uname -s) == Darwin ]] || { echo 'This installer requires macOS.' >&2; exit 1; }
 cd "$(dirname "$0")/.."
 triple=${1:-}
-cargo build --release ${triple:+--target "$triple"}
+cargo build --release --locked ${triple:+--target "$triple"}
 bin=target/${triple:+$triple/}release
 
 app="$HOME/Applications/Herdr.app"

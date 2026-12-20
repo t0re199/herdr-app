@@ -15,7 +15,7 @@ Linux needs a desktop session and a working Vulkan driver. macOS builds are avai
 The installer adds Herdr to your apps and puts the command in `~/.local/bin`.
 Add that folder to your PATH if the installer asks.
 On macOS the app lives in `~/Applications/Herdr.app`.
-For drag-and-drop installation, download [Herdr.dmg](https://releases.herdr.dev/app/Herdr.dmg) (Apple Silicon) or [Herdr-Intel.dmg](https://releases.herdr.dev/app/Herdr-Intel.dmg) (Intel) and drag Herdr to Applications.
+For drag-and-drop installation, download [Herdr.dmg](https://releases.herdr.dev/app/Herdr.dmg) (Apple Silicon) or [Herdr-x86_64.dmg](https://releases.herdr.dev/app/Herdr-x86_64.dmg) (Intel) and drag Herdr to Applications.
 
 On macOS (Apple Silicon), you can also install with [Homebrew](https://brew.sh/):
 
@@ -36,6 +36,9 @@ Herdr appears in the Start menu. The installer adds `%LOCALAPPDATA%\Programs\her
 The shell and PowerShell installers download and run code. Read the [shell installer](distribution/install.sh) or [PowerShell installer](distribution/install.ps1) first if you prefer.
 They also install [herdr-core](https://github.com/herdrdev/herdr-core) if it is missing.
 The app can help install or update a core it cannot use.
+
+On Windows, uninstall Herdr from **Settings → Apps → Installed apps**.
+Your settings, mods, and herdr-core are kept (to remove herdr-core too, close your terminals and delete `%LOCALAPPDATA%\Programs\herdr-core`).
 
 ## Find your work
 
@@ -91,8 +94,10 @@ Linux and Windows keep Ctrl+A for the shell; bind `terminal.select_all` in `keys
 
 ## Updates and privacy
 
-Installed releases check for updates in the background and download a new app beside the running one. It takes over when you quit and reopen, or choose the update action. Your terminals keep running in the core.
-Settings → Updates shows what is available. What's New opens after an update; you can open it again from the command palette.
+Settings → Updates lets you choose Automatic, Notify only, or Off. Automatic checks hourly, downloads updates, and applies them on quit or restart. Notify only checks hourly and lets you choose when to download and restart. Off checks only when you click Check now. Your terminals keep running through an update.
+Package managers can set `HERDR_APP_NO_UPDATE=1` to disable in-app updates.
+On macOS, Finder and Dock launches don’t inherit shell environment variables. Set `"updates": "off"` in `settings.json` to turn off automatic updates for GUI installs, including Homebrew casks.
+What's New opens after select updates and is available from the command palette.
 Builds from source do not update themselves.
 
 Usage telemetry is on by default in releases. Turn it off in Settings → Privacy.

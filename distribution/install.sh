@@ -31,12 +31,12 @@ case "$(uname -m)" in
   arm64 | aarch64) arch=aarch64 ;;
   *) fail "no build for $(uname -m)" ;;
 esac
-# Rosetta reports x86_64 even on Apple Silicon: install the native build.
-# Intel Macs keep x86_64.
-if [ "$os" = macos ] && [ "$arch" = x86_64 ] &&
-   { [ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" = 1 ] ||
-     [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || true)" = 1 ]; }; then
-  arch=aarch64
+if [ "$os" = macos ] && [ "$arch" = x86_64 ]; then
+  # Rosetta reports x86_64 even on Apple Silicon.
+  if [ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" = 1 ] ||
+     [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || true)" = 1 ]; then
+    arch=aarch64
+  fi
 fi
 target="$os-$arch"
 
